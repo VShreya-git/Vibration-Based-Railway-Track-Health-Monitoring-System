@@ -1,4 +1,4 @@
-// FINAL: CC3200 analog-accel logger + forwarder (GPS/dummy) — sends `value` and `t` for forwarder.py
+// CC3200 vibration logger: reads an analog accelerometer and GPS, sends alerts to server/alert.py
 // X -> P60 (A3), Y -> P59 (A2), Z -> P58 (A1)
 // Commands: d=dump, c=clear, s=resend log, p=print last coords
 
@@ -7,10 +7,10 @@
 #include <math.h>
 
 // ===== CONFIG =====
-char ssid[] = "Mi 10T";
-char pass[] = "januisgoat";
+char ssid[] = "YOUR_WIFI_NAME";
+char pass[] = "YOUR_WIFI_PASSWORD";
 
-const char* server_base = "192.168.43.41"; // forwarder PC IP
+const char* server_base = "YOUR_SERVER_IP"; // PC running server/alert.py
 const uint16_t server_port = 5000;
 const char* server_path = "/notify";
 
@@ -22,7 +22,7 @@ const char* DEVICE_ID = "CC3200-1";
 const long GPS_BAUD = 9600; // GPS baud
 // --------------------
 
-// Analog pin mapping (you said X->P60, Y->P59, Z->P58)
+// Analog pin mapping (X->P60, Y->P59, Z->P58)
 const int PIN_AX = A3; // P60 -> A3
 const int PIN_AY = A2; // P59 -> A2
 const int PIN_AZ = A1; // P58 -> A1
@@ -31,10 +31,6 @@ const float ADC_MAX = 4095.0f;      // 12-bit ADC
 const float VREF = 3.3f;            // reference voltage
 const float ZERO_VOLT = VREF/2.0f; // zero-g voltage (approx)
 const float SENSITIVITY_V_PER_G = 0.330f; // V per g (ADXL335 typical)
-
-// Dummy GPS center around VIT Chennai (Kelambakkam)
-const float DUMMY_LAT_CENTER = 12.8340f;
-const float DUMMY_LON_CENTER = 80.1025f;
 
 // ---------------- state & types ----------------
 WiFiClient client;
@@ -197,7 +193,6 @@ void processNMEALine(const String &line) {
         lastLat = latD; lastLon = lonD;
         Serial.print("Parsed lat="); Serial.print(lastLat); Serial.print(" lon="); Serial.println(lastLon);
       }
-      .
     }
   }
 }
@@ -217,7 +212,7 @@ void readGPS() {
     }
   #else
     while (Serial.available() > 0) {
-      char c = Serial1.read();
+      char c = Serial.read();
       Serial.write(c);
       if (c == '\r') continue;
       if (c == '\n') {
@@ -228,7 +223,6 @@ void readGPS() {
         if (gpsLine.length() > 400) gpsLine = "";
       }
     }
-  }
   #endif
 }
 
@@ -236,14 +230,8 @@ void getLatLon(String &latOut, String &lonOut) {
   if (lastLat.length() && lastLon.length()) {
     latOut = lastLat; lonOut = lastLon; return;
   }
-  float jitterLat = ((float)random(-100,101)) / 1000000.0f; // ±0.0001
-  float jitterLon = ((float)random(-100,101)) / 1000000.0f;
-  float lat = DUMMY_LAT_CENTER + jitterLat;
-  float lon = DUMMY_LON_CENTER + jitterLon;
-  char buf1[16], buf2[16];
-  dtostrf(lat, 0, 6, buf1);
-  dtostrf(lon, 0, 6, buf2);
-  latOut = String(buf1); lonOut = String(buf2);
+  // No GPS fix yet: send no location rather than a made-up one
+  latOut = ""; lonOut = "";
 }
 
 // resend implementation (called by 's')
@@ -271,7 +259,7 @@ float readAxisG(int pin) {
 void setup() {
   Serial.begin(115200);
   delay(200);
-  Serial.println("\nCC3200 analog-accel logger + forwarder (GPS/dummy)");
+  Serial.println("\nCC3200 analog-accel logger + forwarder + GPS");
   pinMode(PIN_AX, INPUT);
   pinMode(PIN_AY, INPUT);
   pinMode(PIN_AZ, INPUT);
@@ -283,7 +271,6 @@ void setup() {
     Serial.println("Serial1 not defined -> fallback to Serial for GPS input");
   #endif
 
-  randomSeed(analogRead(A0));
   connectWiFi();
   lastSample = millis();
   lastNotify = 0 - MIN_NOTIFY_INTERVAL;
@@ -301,8 +288,8 @@ void loop() {
       Serial.print("Effective lat="); Serial.print(dl); Serial.print(" lon="); Serial.println(dl2);
     }
   }
-}
-// read GPS
+
+  // read GPS
   readGPS();
 
   if (WiFi.status() != WL_CONNECTED) connectWiFi();
